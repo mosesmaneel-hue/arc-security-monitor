@@ -1,9 +1,13 @@
 import hashlib
 
-from scapy.layers.tls.all import (
-    TLS_Ext_SupportedGroups,
-    TLS_Ext_SupportedPointFormat
-)
+try:
+    from scapy.layers.tls.all import (
+        TLS_Ext_SupportedGroups,
+        TLS_Ext_SupportedPointFormat,
+    )
+except ImportError:
+    TLS_Ext_SupportedGroups = None
+    TLS_Ext_SupportedPointFormat = None
 
 
 def is_grease(value):
@@ -49,7 +53,7 @@ def calculate_ja3(client_hello):
             extensions.append(extension_type)
 
         # Supported groups
-        if isinstance(extension, TLS_Ext_SupportedGroups):
+        if TLS_Ext_SupportedGroups is not None and isinstance(extension, TLS_Ext_SupportedGroups):
 
             supported_groups = [
                 int(group)
@@ -58,7 +62,7 @@ def calculate_ja3(client_hello):
             ]
 
         # EC point formats
-        elif isinstance(
+        elif TLS_Ext_SupportedPointFormat is not None and isinstance(
             extension,
             TLS_Ext_SupportedPointFormat
         ):
