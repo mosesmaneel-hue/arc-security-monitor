@@ -27,6 +27,7 @@ import socket
 import sys
 import threading
 import time
+import urllib.parse
 import uuid
 
 from scapy.all import AsyncSniffer, conf
@@ -47,6 +48,8 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
 )
+logging.getLogger("scapy.runtime").setLevel(logging.ERROR)
+logging.getLogger("scapy.loading").setLevel(logging.ERROR)
 logger = logging.getLogger("arc.agent")
 
 
@@ -87,6 +90,10 @@ class WindowsMonitoringAgent:
             agent_id=self.agent_id,
         )
 
+        self._cloud_host = urllib.parse.urlparse(self.cloud_url).hostname or ""
+        self._cloud_ips = self._resolve_cloud_ips()
+        self._last_dns_refresh = time.monotonic()
+
         self._mem_queue = queue.Queue(maxsize=10000)
         self._stop_event = threading.Event()
         self._lock = threading.Lock()
@@ -103,6 +110,15 @@ class WindowsMonitoringAgent:
         self._alerts_generated = 0
         self._recent_alert_keys = {}
 
+    def _resolve_cloud_ips(self):
+        if not self._cloud_host or self._cloud_host in ("127.0.0.1", "localhost"):
+            return set()
+        try:
+            infos = socket.getaddrinfo(self._cloud_host, None, socket.AF_INET)
+            return {info[4][0] for info in infos if info[4]}
+        except Exception:
+            return set()
+
     def _set_status(self, status, error=None):
         with self._lock:
             self._status = status
@@ -114,6 +130,14 @@ class WindowsMonitoringAgent:
         try:
             metadata = extract_metadata(packet, data_source="live_capture")
             if metadata is None:
+                return
+
+            # Exclude the agent's own outbound HTTPS telemetry to the cloud backend
+            # so uploading batches does not trigger a self-capture feedback loop.
+            if self._cloud_ips and (
+                metadata["src_ip"] in self._cloud_ips
+                or metadata["dst_ip"] in self._cloud_ips
+            ):
                 return
 
             metadata["event_uuid"] = str(uuid.uuid4())
@@ -203,6 +227,12 @@ class WindowsMonitoringAgent:
 
         while not self._stop_event.is_set():
             now_mono = time.monotonic()
+            if (now_mono - self._last_dns_refresh) >= 300.0:
+                refreshed = self._resolve_cloud_ips()
+                if refreshed:
+                    self._cloud_ips = refreshed
+                self._last_dns_refresh = now_mono
+
             counts = self.queue_store.get_counts()
             snapshot = self.flow_analyzer.get_snapshot()
             flow_metrics = self._build_flow_metrics(snapshot)
@@ -241,7 +271,7 @@ class WindowsMonitoringAgent:
                     last_heartbeat = now_mono
 
                 # 2. Drain pending traffic & alerts in batches
-                pending_t = self.queue_store.fetch_pending_traffic(limit=200)
+                pending_t = self.queue_store.fetch_pending_traffic(limit=500)
                 pending_a = self.queue_store.fetch_pending_alerts(limit=50)
 
                 if pending_t or pending_a:
@@ -275,8 +305,8 @@ class WindowsMonitoringAgent:
                         )
                         backoff = 2.0
                         # If a backlog exists, drain quickly without waiting full interval
-                        if counts["total"] > 200:
-                            self._stop_event.wait(0.3)
+                        if counts["total"] > len(t_rows):
+                            self._stop_event.wait(0.2)
                             continue
                     except Exception:
                         self.queue_store.increment_retries(t_ids, a_ids)
