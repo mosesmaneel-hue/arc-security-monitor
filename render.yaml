@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: arc-security-backend
+    runtime: docker
+    plan: free
+    rootDir: arc-backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: ARC_CAPTURE_ENABLED
+        value: "false"
+      - key: ARC_CLOUD_MODE
+        value: "true"
+      - key: ARC_MAX_DB_ROWS
+        value: "50000"
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: ARC_AGENT_KEY_HASH
+        sync: false
+      - key: DATABASE_URL
+        fromDatabase:
+          name: arc-security-db
+          property: connectionString
+
+databases:
+  - name: arc-security-db
+    plan: free

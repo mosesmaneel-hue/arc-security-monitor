@@ -1,0 +1,31 @@
+# Python / Backend
+arc-backend/.venv/
+arc-backend/venv/
+**/__pycache__/
+*.py[cod]
+*$py.class
+
+# Local databases & runtime data (never commit captured traffic or offline queues)
+arc-backend/data/*.db
+arc-backend/data/*.db-shm
+arc-backend/data/*.db-wal
+*.sqlite
+*.sqlite3
+
+# Environment & secrets
+.env
+**/.env
+**/.env.local
+!**/.env.example
+
+# Node / Next.js Frontend
+arc-frontend/node_modules/
+arc-frontend/.next/
+arc-frontend/out/
+arc-frontend/.vercel/
+*.tsbuildinfo
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+*.log
